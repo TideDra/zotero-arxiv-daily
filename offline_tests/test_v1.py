@@ -34,7 +34,13 @@ class V1Tests(unittest.TestCase):
         self.enterContext(patch.dict(os.environ, {}, clear=True))
         deps = {name: Mock() for name in ("tiktoken", "openai", "loguru", "omegaconf",
                                          "pymupdf", "pymupdf.layout", "pymupdf4llm")}
-        deps["tiktoken"].encoding_for_model.return_value = NS(encode=lambda s: list(s), decode="".join)
+        def encode(text, *, disallowed_special="all"):
+            # Model tiktoken's default rejection with one character per test token.
+            if disallowed_special and any(t in text for t in ("<|endoftext|>", "<|endofprompt|>")):
+                raise ValueError("disallowed special token")
+            return list(text)
+
+        deps["tiktoken"].encoding_for_model.return_value = NS(encode=encode, decode="".join)
         self.enterContext(patch.dict(sys.modules, deps))
         self.smtp = self.enterContext(patch.object(smtplib, "SMTP")).return_value
         self.smtp.sendmail.return_value = {}
@@ -100,6 +106,29 @@ class V1Tests(unittest.TestCase):
             self.run_mode(start=DAY, end=DAY)
         self.assertFalse(self.store.file.exists())
         self.smtp.sendmail.assert_not_called()
+
+    def test_replay_literal_tokens_in_both_prompts(self):
+        marker = "<|endoftext|> and <|endofprompt|>"
+        self.arxiv.full_text.return_value = marker + "x" * 5000
+        create = self.llm.chat.completions.create
+        create.side_effect = [NS(choices=[NS(message=NS(content=value))])
+                              for value in ("TLDR", '["Lab"]')]
+        self.run_mode(start=DAY, end=DAY)
+        self.run_mode(start=DAY, end=DAY)
+        prompts = [call.kwargs["messages"][-1]["content"] for call in create.call_args_list]
+        self.assertEqual(list(map(len, prompts)), [4000, 2000])
+        for prompt in prompts:
+            self.assertIn(marker, prompt)
+        self.smtp.sendmail.assert_called_once()
+
+    def test_rss_literal_token_in_abstract(self):
+        abstract = "We study <|endoftext|> in training data."
+        self.arxiv.raw_announcements.return_value[0].summary = abstract
+        self.run_mode()
+        create = self.llm.chat.completions.create
+        create.assert_called_once()
+        self.assertIn(abstract, create.call_args.kwargs["messages"][-1]["content"])
+        self.smtp.sendmail.assert_called_once()
 
     def test_llm_failure_not_converted_to_abstract(self):
         self.llm.chat.completions.create.side_effect = TimeoutError()
