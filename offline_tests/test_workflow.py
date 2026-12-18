@@ -21,15 +21,28 @@ class WorkflowTests(TestCase):
                      "          ref: ${{ github.sha }}", "          ref: ${{ vars.REF }}",
                      "          repository: ${{ vars.REPOSITORY || github.repository }}"]:
             self.assertIn(line, yaml.splitlines())
-        self.assertEqual(yaml.count("persist-credentials: false"), 2)
+        self.assertEqual(yaml.count("persist-credentials: false"), 3)
         self.assertNotIn("actions: write", yaml.split("  calculate-and-send:")[1])
 
         self.assertIn("permissions: {}", yaml.splitlines())
         self.assertEqual(re.findall(r"^      (\w+: (?:write|read))$", yaml, re.M),
-                         ["actions: write", "contents: write"])
+                         ["actions: write", "contents: read", "contents: write"])
         self.assertIn("if: steps.source.outputs.dir == 'configured'", yaml)
-        for secret in ("STATE_KEY", "DELIVERY_TOKEN"):
-            self.assertIn(secret + ": ${{ steps.source.outputs.dir == '.' &&", yaml)
+        route, jobs = yaml.split("  rss:\n")
+        rss, tracked = jobs.split("  calculate-and-send:\n")
+        self.assertIn("permissions: {}", route.split("  route:")[1])
+        self.assertIn("needs.route.outputs.mode == 'rss'", rss)
+        self.assertIn("needs.route.outputs.mode == 'tracked'", tracked)
+        self.assertNotIn("contents: write", rss)
+        self.assertNotIn("github.token", rss)
+        self.assertNotIn("STATE_KEY", rss)
+        self.assertIn("contents: write", tracked)
+        self.assertIn("STATE_KEY: ${{ secrets.STATE_KEY }}", tracked)
+        self.assertIn("DELIVERY_TOKEN: ${{ github.token }}", tracked)
+        self.assertIn("REQUIRE_LEDGER: '1'", tracked)
+        self.assertNotIn("vars.REPOSITORY", tracked)
+        self.assertNotIn("vars.REF", tracked)
+        self.assertNotIn("working-directory:", tracked)
 
     def test_all_workflow_events_and_branch_guards(self):
         folder = ROOT / ".github/workflows"
@@ -48,8 +61,8 @@ class WorkflowTests(TestCase):
                 continue
             self.assertNotIn("cat config/custom.yaml", raw)
             guard = "    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)"
-            self.assertEqual(raw.splitlines().count(guard), raw.count("    runs-on:"))
-            self.assertIn("  calculate-and-send:\n" + guard, raw)
+            self.assertEqual(raw.count(guard), raw.count("    runs-on:"))
+            self.assertIn(guard, raw.split("  calculate-and-send:\n")[1])
             if file == "test.yml":
                 self.assertIn("  contents: read", raw)
                 self.assertNotIn(": write", raw)
@@ -106,3 +119,10 @@ class WorkflowTests(TestCase):
             branch_store(local, remote.as_uri(), "")
             self.assertEqual(git(local, "rev-parse", "HEAD"), git(remote, "rev-parse", "HEAD"))
             self.assertEqual(Store(local, "fixture").read(), data)
+
+    def test_embedding_key_only_for_fork_code(self):
+        yaml = (ROOT / ".github/workflows/main.yml").read_text()
+        rss, tracked = yaml.split("  calculate-and-send:\n")
+        self.assertIn("EMBEDDING_API_KEY: ${{ steps.source.outputs.dir == '.' && secrets.EMBEDDING_API_KEY || '' }}", rss)
+        self.assertIn("EMBEDDING_API_KEY: ${{ secrets.EMBEDDING_API_KEY }}", tracked)
+        self.assertNotIn("EMBEDDING_API_KEY", (ROOT / ".github/workflows/ci.yml").read_text())

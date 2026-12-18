@@ -132,7 +132,7 @@ def branch_store(folder, remote, token):
 @contextmanager
 def open_store(directory, key):
     token = os.environ.pop("DELIVERY_TOKEN", "")
-    if not key:
+    if not key or not key.strip():
         raise ValueError("Set a stable private STATE_KEY")
     if os.getenv("GITHUB_ACTIONS") != "true":
         with local_store(directory, key) as store:

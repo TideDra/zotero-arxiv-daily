@@ -160,8 +160,11 @@ class V1Tests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "CUSTOM_CONFIG"):
             configure(self.cfg)
         os.environ["ARXIV_QUERY"] = "cs.AI"
+        with self.assertRaisesRegex(ValueError, "OPENAI_API_BASE"):
+            configure(self.cfg)
+        os.environ["OPENAI_API_BASE"] = "https://provider.invalid/v1"
         configure(self.cfg)
-        self.assertEqual(self.cfg.llm.api.base_url, "https://api.openai.com/v1")
+        self.assertEqual(self.cfg.llm.api.base_url, "https://provider.invalid/v1")
         os.environ["USE_LLM_API"] = "false"
         with self.assertRaisesRegex(ValueError, "llama.cpp"):
             configure(self.cfg)
@@ -194,6 +197,12 @@ class V1Tests(unittest.TestCase):
 
     def test_v1_entrypoint_routes_legacy_and_tracked(self):
         import runpy
+        self.cfg.llm = NS(api=NS(key="fake", base_url="https://mock.invalid/v1"),
+                          api_mode="response", generation_kwargs=NS(model="model"))
+        self.cfg.zotero = NS(user_id=123, api_key="fake")
+        self.cfg.executor.source = ["arxiv"]
+        self.cfg.executor.reranker = "local"
+        self.cfg.source.arxiv.include_cross_list = False
         hydra = Mock()
         hydra.main.return_value = lambda func: func
         executor = Mock()
@@ -216,3 +225,17 @@ class V1Tests(unittest.TestCase):
             self.run_mode()
         self.arxiv.raw_announcements.assert_called_once()
         self.smtp.sendmail.assert_called_once()
+
+    def test_invalid_origin_does_not_partially_send(self):
+        with self.assertRaisesRegex(ValueError, "YYYY"):
+            self.run_mode(auto_start="20240229")
+        self.arxiv.raw_announcements.assert_not_called()
+        self.smtp.sendmail.assert_not_called()
+        self.assertFalse(self.store.file.exists())
+
+    def test_invalid_rss_link_does_not_create_receipt(self):
+        self.arxiv.raw_announcements.return_value[0].entry_id = "https://example.invalid/abs/" + A
+        with self.assertRaisesRegex(ValueError,"announcement link"):
+            self.run_mode()
+        self.assertFalse(self.store.file.exists())
+        self.smtp.sendmail.assert_not_called()

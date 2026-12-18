@@ -1,5 +1,7 @@
 # 每日 RSS 与历史补发
 
+[部署前 Secrets、Variables 与权限清单](DEPLOY.md)
+
 ## 从 fork 迁移到 1.0
 
 本地集成基于 TideDra 的 808e6a0 和 fork 的 e48834e。上游代码使用 Python 3.13+、Hydra、v1 Executor、可选本地或 API 向量排序和 OpenAI 兼容的 LLM 接口。保留上游的 Python 依赖和锁文件。旧根目录 main.py、Dockerfile 和 docker-compose.yml 不再是新版入口。离线复核无须安装应用依赖。
@@ -7,7 +9,7 @@
 ### 配置核对
 
 1. 保留原有 STATE_KEY、AUTO_START_DATE、收件人和 arXiv 分类集合。保留远端 arxiv-delivery-state 分支，切勿用代码分支覆盖。v1 继续读取同一个 delivery.json，签名、摘要和作用域兼容，无需重新初始化。确认收件人或分类变更前不要清空旧账本。
-2. 若没有设置 CUSTOM_CONFIG，Actions 复用 ARXIV_QUERY、SMTP_SERVER、SMTP_PORT、MAX_PAPER_NUM、SEND_EMPTY、LANGUAGE、MODEL_NAME，以及原有 Zotero、邮箱、LLM 密钥。缺少分类或 SMTP 地址、端口时停止，避免向默认服务发送。ZOTERO_IGNORE 按行转为新版 glob，行为与 gitignore 有差异，带 ! 的反向规则必须改用 include_path 和 ignore_path。
+2. 若没有设置 CUSTOM_CONFIG，Actions 复用 ARXIV_QUERY、SMTP_SERVER、SMTP_PORT、MAX_PAPER_NUM、SEND_EMPTY、LANGUAGE、MODEL_NAME，以及原有 Zotero、邮箱、LLM 密钥。缺少分类、API 地址或 SMTP 地址、端口时停止，避免向默认服务发送。ZOTERO_IGNORE 按行转为新版 glob，行为与 gitignore 有差异，带 ! 的反向规则必须改用 include_path 和 ignore_path。
 3. 若已设置 CUSTOM_CONFIG，使用完整的 v1 YAML，参考 README 的示例。它优先于上述旧配置。请确认模型、SMTP、分类和路径过滤设置。仅在内置 v1 工作流内写入临时 checkout 的 config/custom.yaml，不打印配置。公开变量中只放非敏感值和环境变量引用，业务密钥保存在 GitHub Secrets。直接本地运行请配置 config/custom.yaml。
 4. **LLM 迁移限制**　v1 不再内置旧 llama.cpp 后端。使用 OPENAI_API_KEY 和 OPENAI_API_BASE 对应的兼容服务（可自托管），以及有效模型名。旧配置显式指定 USE_LLM_API=false 且未选择 v1 配置时停止。LLM 接口会接收论文内容。向量排序的 local 模式与 LLM 接口独立，默认使用上游 Jina 模型，首次实际运行可能下载模型。API 向量模式会向指定服务提交论文和 Zotero 摘要。
 5. 跟踪模式要求 executor.source 包含 arxiv。其他 v1 来源可以加入日报，独立来源按来源名和 URL 生成去重键。历史补发只查询 arXiv 主分类。include_cross_list 只扩展 RSS 范围，无法从首次投稿日精确重建过去的交叉公告。其他来源仍使用上游的容错检索。跟踪模式会拒绝不完整的历史元数据和总结失败，全文和机构提取沿用上游可选回退。
@@ -65,7 +67,7 @@ SMTP 拒收、异常、渲染失败不记录本次发送。SMTP 接受并不保�
 
 - Actions 在触发工作流的 fork 使用独立的 `arxiv-delivery-state` 分支，首次有有效记录时创建。每次临时 runner 单独读取该分支的 `delivery.json`，然后逐笔常规快进写入。无强推，不向代码分支写入。远端读取失败、签名错误、收件人或分类集合不匹配时停止。读取时校验 FETCH_HEAD，渲染后 SMTP 前、写入前也核对远端分支是否变化。写入报错会核对远端提交，未确认则停止。核对与 SMTP 之间仍存在竞态，所有写入方必须使用同一并发组。请勿删除、回滚该分支或随意轮换密钥。删除分支会丢失去重依据，可能被当成首次启动。
 - 公开仓库的日期、状态、条数和提交历史公开。ID、配置范围和批次采用 HMAC-SHA256，整个状态也使用密钥校验。不写入邮箱原文、论文正文、密钥或令牌。状态随时间增长。一个分支只服务一个收件人和分类集合。
-- 使用内置 `GITHUB_TOKEN`，发信 job 要求 `contents: write`（包含读取），该权限覆盖该仓库，无法仅授予状态分支。分支规则、组织策略或令牌降级可能禁止创建或更新状态分支，写入错误可能在 SMTP 之后出现。保活 job 独立使用 `actions: write`。无需额外 PAT。各 checkout 都关闭凭证持久化。Test workflow 单独使用 `contents: read`。
+- 使用内置 `GITHUB_TOKEN`，仅跟踪发信 job 要求 `contents: write`（包含读取），该权限覆盖该仓库，无法仅授予状态分支。分支规则、组织策略或令牌降级可能禁止创建或更新状态分支，写入错误可能在 SMTP 之后出现。保活 job 独立使用 `actions: write`。无需额外 PAT。各 checkout 都关闭凭证持久化。普通 RSS、Test、CI 使用 `contents: read`。
 - 工作流先检出本 fork 的 `github.sha`。仅传统未跟踪 RSS 使用可选的 `REPOSITORY` 和 `REF`，保留其原有源码选择。配置检出失败则停止。跟踪模式与手动补发固定使用触发提交，忽略这两个覆盖项，不检出额外仓库，不向配置源码传递状态密钥和写令牌。只核对部分文件无法保证其余模块或依赖可信。传统 RSS 仍会向所选代码提供邮箱、Zotero 等业务密钥，仅配置可信来源。内置令牌通常不能读另一私有仓库。状态始终属于触发仓库。
 - 定时和手动共享固定并发组，`cancel-in-progress: false`、[`queue: max`](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency) 允许最多 100 个等待任务，超过会取消。长任务可能延迟下一次日报。此队列不覆盖其他 fork、外部脚本或独立测试工作流。非快进写入会失败，不能防止队列之外的并发发信。
 

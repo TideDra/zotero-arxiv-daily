@@ -1,5 +1,9 @@
 #!/usr/bin/env bash
 set -eu
+if [[ "${REQUIRE_LEDGER:-}" == 1 && -z "${STATE_KEY:-}" ]]; then
+  echo "Tracked job cannot fall back to untracked RSS" >&2
+  exit 1
+fi
 if [[ -z "${START_DATE:-}${END_DATE:-}${STATE_KEY:-}${AUTO_START_DATE:-}" ]]; then
   unset DELIVERY_TOKEN STATE_KEY
   # A legacy source override may still use the root entry point.

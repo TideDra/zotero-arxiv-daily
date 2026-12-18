@@ -29,11 +29,24 @@ jobs:
     steps:
       - uses: liskin/gh-workflow-keepalive@7a9194bad497f0b993708eeaf10fc0a2d726eb71
 
-  calculate-and-send:
+  route:
     if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
     runs-on: ubuntu-latest
+    permissions: {}
+    outputs:
+      mode: ${{ steps.route.outputs.mode }}
+    steps:
+      - id: route
+        env:
+          MODE: ${{ (inputs.start_date || inputs.end_date || vars.AUTO_START_DATE || secrets.STATE_KEY) && 'tracked' || 'rss' }}
+        run: echo "mode=$MODE" >> "$GITHUB_OUTPUT"
+
+  rss:
+    needs: route
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && needs.route.outputs.mode == 'rss'
+    runs-on: ubuntu-latest
     permissions:
-      contents: write
+      contents: read
     steps:
       - name: Checkout workflow commit
         uses: actions/checkout@v6
@@ -46,7 +59,7 @@ jobs:
         env:
           REPOSITORY: ${{ vars.REPOSITORY }}
           REF: ${{ vars.REF }}
-          MODE: ${{ (inputs.start_date || inputs.end_date || vars.AUTO_START_DATE || secrets.STATE_KEY) && 'replay' || 'rss' }}
+          MODE: rss
         run: |
           source_dir=$(bash .github/select-source.sh)
           echo "dir=$source_dir" >> "$GITHUB_OUTPUT"
@@ -67,11 +80,6 @@ jobs:
         working-directory: ${{ steps.source.outputs.dir }}
         env:
           CUSTOM_CONFIG: ${{ vars.CUSTOM_CONFIG }}
-          START_DATE: ${{ inputs.start_date }}
-          END_DATE: ${{ inputs.end_date }}
-          AUTO_START_DATE: ${{ vars.AUTO_START_DATE }}
-          STATE_KEY: ${{ steps.source.outputs.dir == '.' && secrets.STATE_KEY || '' }}
-          DELIVERY_TOKEN: ${{ steps.source.outputs.dir == '.' && (inputs.start_date || inputs.end_date || vars.AUTO_START_DATE || secrets.STATE_KEY) && github.token || '' }}
           ZOTERO_ID: ${{ secrets.ZOTERO_ID }}
           ZOTERO_KEY: ${{ secrets.ZOTERO_KEY }}
           ZOTERO_IGNORE: ${{ vars.ZOTERO_IGNORE }}
@@ -84,6 +92,52 @@ jobs:
           SENDER_PASSWORD: ${{ secrets.SENDER_PASSWORD }}
           MAX_PAPER_NUM: ${{ secrets.MAX_PAPER_NUM }}
           USE_LLM_API: ${{ secrets.USE_LLM_API }}
+          EMBEDDING_API_KEY: ${{ steps.source.outputs.dir == '.' && secrets.EMBEDDING_API_KEY || '' }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          OPENAI_API_BASE: ${{ secrets.OPENAI_API_BASE }}
+          MODEL_NAME: ${{ secrets.MODEL_NAME }}
+          LANGUAGE: ${{ vars.LANGUAGE }}
+        run: |
+          bash "$GITHUB_WORKSPACE/.github/run-digest.sh"
+
+  calculate-and-send:
+    needs: route
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && needs.route.outputs.mode == 'tracked'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout workflow commit
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Setup uv
+        uses: astral-sh/setup-uv@v7.1.4
+
+      - name: Run script
+        env:
+          CUSTOM_CONFIG: ${{ vars.CUSTOM_CONFIG }}
+          START_DATE: ${{ inputs.start_date }}
+          END_DATE: ${{ inputs.end_date }}
+          AUTO_START_DATE: ${{ vars.AUTO_START_DATE }}
+          STATE_KEY: ${{ secrets.STATE_KEY }}
+          DELIVERY_TOKEN: ${{ github.token }}
+          REQUIRE_LEDGER: '1'
+          ZOTERO_ID: ${{ secrets.ZOTERO_ID }}
+          ZOTERO_KEY: ${{ secrets.ZOTERO_KEY }}
+          ZOTERO_IGNORE: ${{ vars.ZOTERO_IGNORE }}
+          SEND_EMPTY: ${{ vars.SEND_EMPTY }}
+          ARXIV_QUERY: ${{ secrets.ARXIV_QUERY }}
+          SMTP_SERVER: ${{ secrets.SMTP_SERVER }}
+          SMTP_PORT: ${{ secrets.SMTP_PORT }}
+          SENDER: ${{ secrets.SENDER }}
+          RECEIVER: ${{ secrets.RECEIVER }}
+          SENDER_PASSWORD: ${{ secrets.SENDER_PASSWORD }}
+          MAX_PAPER_NUM: ${{ secrets.MAX_PAPER_NUM }}
+          USE_LLM_API: ${{ secrets.USE_LLM_API }}
+          EMBEDDING_API_KEY: ${{ secrets.EMBEDDING_API_KEY }}
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           OPENAI_API_BASE: ${{ secrets.OPENAI_API_BASE }}
           MODEL_NAME: ${{ secrets.MODEL_NAME }}

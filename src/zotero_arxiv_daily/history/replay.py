@@ -48,6 +48,8 @@ def load_scope(store, query, receiver, limit):
     cats = categories(query)
     state = store.read()
     scope = digest(store.key, "scope:" + receiver + "|" + "+".join(cats))
+    if "scope" not in state and (state["days"] or state.get("rss") or state.get("rss_omitted")):
+        raise ValueError("Existing ledger has no delivery scope")
     if state.setdefault("scope", scope) != scope:
         raise ValueError("Ledger belongs to another receiver or category set")
     sent = {pid for receipt in state["days"].values() for pid in receipt["ids"]}

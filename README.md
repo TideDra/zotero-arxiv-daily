@@ -1,4 +1,4 @@
-> **Fork v1 — delivery history** · [迁移、配置与离线测试](REPLAY.md)
+> **Fork v1 — delivery history** · [部署清单](DEPLOY.md) · [迁移、配置与离线测试](REPLAY.md)
 >
 > Tracked RSS runs before historical catch-up. Set STATE_KEY for signed receipts and AUTO_START_DATE for automatic coverage. Manual ranges use inclusive UTC submission dates. Both delivery workflows can send real mail. See the migration guide before changing the source, recipient or model.
 

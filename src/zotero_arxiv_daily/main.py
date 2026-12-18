@@ -6,7 +6,7 @@ import hydra
 from loguru import logger
 import dotenv
 from zotero_arxiv_daily.executor import Executor
-from zotero_arxiv_daily.history.options import configure, options
+from zotero_arxiv_daily.history.options import configure, options, validate
 from zotero_arxiv_daily.history.integration import run_tracked
 
 os.environ["TOKENIZERS_PARALLELISM"] = "false"
@@ -15,6 +15,8 @@ if os.getenv("GITHUB_ACTIONS") != "true":
 
 @hydra.main(version_base=None, config_path="../../config", config_name="default")
 def main(config:DictConfig):
+    configure(config)
+    validate(config)
     # Configure loguru log level based on config
     log_level = "DEBUG" if config.executor.debug else "INFO"
     logger.remove()  # Remove default handler
@@ -29,7 +31,6 @@ def main(config:DictConfig):
             continue
         logging.getLogger(logger_name).setLevel(logging.WARNING)
 
-    configure(config)
     request = options(config.executor.debug)
     if config.executor.debug:
         logger.info("Debug mode is enabled")

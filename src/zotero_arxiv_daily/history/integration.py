@@ -8,7 +8,7 @@ from urllib.parse import urlsplit
 
 from .archive_query import canonical, search_day
 from .delivery_state import open_store
-from .replay import daily, replay
+from .replay import daily, replay, interval
 
 
 @dataclass
@@ -53,7 +53,10 @@ def run_tracked(executor, *, start=None, end=None, auto_start=None, resume=False
     def rss(_query):
         batch.clear()
         for item in arxiv.raw_announcements():
-            pid = canonical(urlsplit(item.entry_id).path)
+            link = urlsplit(item.entry_id)
+            if link.hostname not in ("arxiv.org", "www.arxiv.org", "export.arxiv.org") or not link.path.startswith("/abs/"):
+                raise ValueError("Invalid arXiv announcement link")
+            pid = canonical(link.path)
             add(pid, Paper(source="arxiv", title=item.title, abstract=item.summary,
                            authors=[a.name for a in item.authors], url=item.entry_id,
                            pdf_url=item.pdf_url))
@@ -101,6 +104,9 @@ def run_tracked(executor, *, start=None, end=None, auto_start=None, resume=False
         send_email(config, html, digest_day=day.isoformat() if day else None)
 
     with open_store(directory, os.environ.pop("STATE_KEY", "")) as store:
+        if auto_start and not (start or end or resume):
+            # Validate before RSS side effects, without persisting an origin.
+            interval(store.read(), today, None, None, auto_start)
         if not (start or end or resume):
             daily(store, query, receiver, limit, rss, rank, deliver, config.executor.send_empty, today)
             if not auto_start:
