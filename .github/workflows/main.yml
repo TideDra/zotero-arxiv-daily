@@ -1,26 +1,64 @@
 name: Send emails daily
 on:
   workflow_dispatch:
+    inputs:
+      start_date:
+        description: 'First UTC submission day (YYYY-MM-DD). Leave both blank to resume.'
+        type: string
+        required: false
+      end_date:
+        description: 'Last UTC submission day, inclusive (YYYY-MM-DD)'
+        type: string
+        required: false
   schedule:
     - cron: '17 22 * * *'
 
+concurrency:
+  group: arxiv-delivery
+  cancel-in-progress: false
+  queue: max
+
+permissions: {}
+
 jobs:
- # 新增：自动保活
   keepalive:
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
     runs-on: ubuntu-latest
     permissions:
       actions: write
     steps:
       - uses: liskin/gh-workflow-keepalive@7a9194bad497f0b993708eeaf10fc0a2d726eb71
-          
+
   calculate-and-send:
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
-      - name: Checkout
+      - name: Checkout workflow commit
         uses: actions/checkout@v4
         with:
-          repository: ${{ vars.REPOSITORY }}
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Select source before any optional checkout
+        id: source
+        env:
+          REPOSITORY: ${{ vars.REPOSITORY }}
+          REF: ${{ vars.REF }}
+          MODE: ${{ (inputs.start_date || inputs.end_date || vars.AUTO_START_DATE || secrets.STATE_KEY) && 'replay' || 'rss' }}
+        run: |
+          source_dir=$(bash .github/select-source.sh)
+          echo "dir=$source_dir" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout optional configured source
+        if: steps.source.outputs.dir == 'configured'
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ vars.REPOSITORY || github.repository }}
           ref: ${{ vars.REF }}
+          path: configured
+          persist-credentials: false
 
       - name: Setup uv
         uses: astral-sh/setup-uv@v3
@@ -28,7 +66,13 @@ jobs:
           version: '0.5.4'
 
       - name: Run script
+        working-directory: ${{ steps.source.outputs.dir }}
         env:
+          START_DATE: ${{ inputs.start_date }}
+          END_DATE: ${{ inputs.end_date }}
+          AUTO_START_DATE: ${{ vars.AUTO_START_DATE }}
+          STATE_KEY: ${{ steps.source.outputs.dir == '.' && secrets.STATE_KEY || '' }}
+          DELIVERY_TOKEN: ${{ steps.source.outputs.dir == '.' && (inputs.start_date || inputs.end_date || vars.AUTO_START_DATE || secrets.STATE_KEY) && github.token || '' }}
           ZOTERO_ID: ${{ secrets.ZOTERO_ID }}
           ZOTERO_KEY: ${{ secrets.ZOTERO_KEY }}
           ZOTERO_IGNORE: ${{ vars.ZOTERO_IGNORE }}
@@ -46,5 +90,4 @@ jobs:
           MODEL_NAME: ${{ secrets.MODEL_NAME }}
           LANGUAGE: ${{ vars.LANGUAGE }}
         run: |
-          uv run main.p
-  
+          bash "$GITHUB_WORKSPACE/.github/run-digest.sh"

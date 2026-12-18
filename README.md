@@ -45,6 +45,10 @@
 ![screenshot](./assets/screenshot.png)
 
 ## 🚀 Usage
+### Daily delivery and historical replay
+
+See [the replay guide (中文)](REPLAY.md) for date ranges, delivery receipts, permissions and recovery. Without new settings the daily RSS path stays active. Set a private `STATE_KEY` to track deliveries and optionally set `AUTO_START_DATE` for catch-up after RSS. Manual ranges use inclusive UTC submission dates and send real mail.
+
 ### Quick Start
 1. Fork (and star😘) this repo.
 ![fork](./assets/fork.png)
@@ -77,7 +81,7 @@ There are also some public variables (Repository Variables) you can set, which a
 | Key | Required | Type | Description | Example |
 | :--- | :---  | :---  | :--- | :--- |
 | ZOTERO_IGNORE | | str | Gitignore-style patterns marking the Zotero collections that should be ignored. One rule one line. Learn more about [gitignore](https://git-scm.com/docs/gitignore). | AI Agent/<br>**/survey<br>!LLM/survey |
-| REPOSITORY | | str | The repository that provides the workflow. If set, the value can only be `TideDra/zotero-arxiv-daily`, in which case, the workflow always pulls the latest code from this upstream repo, so that you don't need to sync your forked repo upon each update, unless the workflow file is changed. | `TideDra/zotero-arxiv-daily` |
+| REPOSITORY | | str | The repository that provides the workflow. If set, the value can only be `TideDra/zotero-arxiv-daily`, in which case, legacy RSS pulls code from this upstream repo (tracked delivery always uses this fork’s workflow commit), so that you don't need to sync your forked repo upon each update, unless the workflow file is changed. | `TideDra/zotero-arxiv-daily` |
 | REF | | str | The specified ref of the workflow to run. Only valid when REPOSITORY is set to `TideDra/zotero-arxiv-daily`. Currently supported values include `main` for stable version, `dev` for development version which has new features and potential bugs. | `main` |
 | LANGUAGE | | str | The language of TLDR; Its value is directly embeded in the prompt passed to LLM | Chinese |
 
@@ -85,11 +89,11 @@ That's all! Now you can test the workflow by manually triggering it:
 ![test](./assets/test.png)
 
 > [!NOTE]
-> The Test-Workflow Action is the debug version of the main workflow (Send-emails-daily), which always retrieve 5 arxiv papers regardless of the date. While the main workflow will be automatically triggered everyday and retrieve new papers released yesterday. There is no new arxiv paper at weekends and holiday, in which case you may see "No new papers found" in the log of main workflow.
+> The Test-Workflow Action is the debug version of the main workflow (Send-emails-daily), which always retrieve 5 arxiv papers regardless of the date. The scheduled workflow reads the current RSS announcement, which may be empty. Both workflows can send real email.
 
 Then check the log and the receiver email after it finishes.
 
-By default, the main workflow runs on 22:00 UTC everyday. You can change this time by editting the workflow config `.github/workflows/main.yml`.
+By default, the main workflow runs on 22:17 UTC everyday. You can change this time by editting the workflow config `.github/workflows/main.yml`.
 
 ### Local Running
 Supported by [uv](https://github.com/astral-sh/uv), this workflow can easily run on your local device if uv is installed:
