@@ -5,6 +5,18 @@ on:
     - cron: '17 22 * * *'
 
 jobs:
+ # 新增：自动保活
+  keepalive:
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: gautamkrishnar/keepalive-workflow@v2
+        with:
+          time_elapsed: 45
+          
   calculate-and-send:
     runs-on: ubuntu-latest
     steps:
@@ -38,4 +50,5 @@ jobs:
           MODEL_NAME: ${{ secrets.MODEL_NAME }}
           LANGUAGE: ${{ vars.LANGUAGE }}
         run: |
-          uv run main.py
+          uv run main.p
+  
