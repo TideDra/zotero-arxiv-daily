@@ -9,6 +9,12 @@ import json
 RawPaperItem = TypeVar('RawPaperItem')
 
 
+def _truncate_prompt(prompt: str, limit: int) -> str:
+    # Papers can quote special tokens. Count them as literal text for length estimation.
+    enc = tiktoken.encoding_for_model("gpt-4o")
+    return enc.decode(enc.encode(prompt, disallowed_special=())[:limit])
+
+
 def _request_llm(openai_client: OpenAI, llm_params: dict, messages: list[dict]) -> str:
     api_mode = llm_params.get("api_mode", "chat_completion")
     generation_kwargs = dict(llm_params.get("generation_kwargs", {}))
@@ -65,11 +71,7 @@ class Paper:
             logger.warning(f"Neither full text nor abstract is provided for {self.url}")
             return "Failed to generate TLDR. Neither full text nor abstract is provided"
         
-        # use gpt-4o tokenizer for estimation
-        enc = tiktoken.encoding_for_model("gpt-4o")
-        prompt_tokens = enc.encode(prompt)
-        prompt_tokens = prompt_tokens[:4000]  # truncate to 4000 tokens
-        prompt = enc.decode(prompt_tokens)
+        prompt = _truncate_prompt(prompt, 4000)
         
         tldr = _request_llm(
             openai_client,
@@ -100,11 +102,7 @@ class Paper:
     def _generate_affiliations_with_llm(self, openai_client:OpenAI,llm_params:dict) -> Optional[list[str]]:
         if self.full_text is not None:
             prompt = f"Given the beginning of a paper, extract the affiliations of the authors in a python list format, which is sorted by the author order. If there is no affiliation found, return an empty list '[]':\n\n{self.full_text}"
-            # use gpt-4o tokenizer for estimation
-            enc = tiktoken.encoding_for_model("gpt-4o")
-            prompt_tokens = enc.encode(prompt)
-            prompt_tokens = prompt_tokens[:2000]  # truncate to 2000 tokens
-            prompt = enc.decode(prompt_tokens)
+            prompt = _truncate_prompt(prompt, 2000)
             affiliations = _request_llm(
                 openai_client,
                 llm_params,
