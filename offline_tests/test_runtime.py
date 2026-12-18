@@ -1,4 +1,5 @@
 """Integration boundaries use local fixtures only. No network or installed app packages."""
+from types import SimpleNamespace as NS
 import importlib.util
 from pathlib import Path
 import shutil
@@ -9,7 +10,7 @@ import tempfile
 import unittest
 from unittest.mock import Mock, patch
 
-from delivery_state import branch_store, Store
+from zotero_arxiv_daily.history.delivery_state import branch_store, Store
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -26,13 +27,18 @@ class RuntimeTests(unittest.TestCase):
         fake.chmod(0o700)
         for opts in [{}, {"START_DATE": "bad"}, {"END_DATE": "bad"},
                      {"AUTO_START_DATE": "2024-02-28"}, {"STATE_KEY": "key"}]:
-            env = dict(PATH=f"{self.path}:/bin:/usr/bin", DELIVERY_TOKEN="test", **opts)
+            env = dict(PATH=f"{self.path}:/bin:/usr/bin", DELIVERY_TOKEN="test", **({"STATE_KEY": "key"} | opts if opts else {} ))
             output = subprocess.check_output(["bash", ROOT / ".github/run-digest.sh"],
                                              env=env, text=True)
-            expected = "run --frozen main.py --resume test" if opts else "run main.py none"
-            if "STATE_KEY" in opts or "AUTO_START_DATE" in opts:
-                expected = "run --frozen main.py --daily test"
+            expected = "run --frozen src/zotero_arxiv_daily/main.py " + ("test" if opts else "none")
             self.assertEqual(output.strip(), expected)
+
+    def test_missing_key_blocks_manual_run(self):
+        proc = subprocess.run(["bash", ROOT / ".github/run-digest.sh"],
+                              env={"START_DATE":"2026-01-01","PATH":"/bin:/usr/bin"},
+                              capture_output=True)
+        self.assertEqual(proc.returncode, 1)
+        self.assertIn(b"STATE_KEY", proc.stderr)
 
     def test_configured_source_or_fallback(self):
         def select(**env):
@@ -76,7 +82,7 @@ class RuntimeTests(unittest.TestCase):
             elif args[0] == "rev-parse":
                 result = "abc" if args[1] == "FETCH_HEAD" else "other"
             return Mock(stdout=result)
-        with patch("delivery_state.subprocess.run", side_effect=command):
+        with patch("zotero_arxiv_daily.history.delivery_state.subprocess.run", side_effect=command):
             for i in range(2):
                 folder = self.path / str(i)
                 folder.mkdir()
@@ -94,13 +100,14 @@ class RuntimeTests(unittest.TestCase):
                         store.read()
 
     def test_smtp_refusal_and_quit(self):
-        spec = importlib.util.spec_from_file_location("mail_fixture", ROOT / "construct_email.py")
+        spec = importlib.util.spec_from_file_location("mail_fixture", ROOT / "src/zotero_arxiv_daily/utils.py")
         module = importlib.util.module_from_spec(spec)
-        with patch.dict(sys.modules, {m: Mock() for m in ("paper", "tqdm", "loguru")}):
+        with patch.dict(sys.modules, {m: Mock() for m in ("loguru","pymupdf","pymupdf.layout","pymupdf4llm","omegaconf")}):
             spec.loader.exec_module(module)
         with patch.object(smtplib, "SMTP") as smtp, patch.object(smtplib, "SMTP_SSL") as ssl:
             conn = smtp.return_value
-            args = ("a@test", "b@test", "pass", "example", 587, "html")
+            args = (NS(email=NS(sender="a@test", receiver="b@test", sender_password="pass",
+                                smtp_server="example", smtp_port=587)), "html")
             conn.sendmail.return_value = {"b@test": (550, "rejected")}
             with self.assertRaises(smtplib.SMTPRecipientsRefused):
                 module.send_email(*args)

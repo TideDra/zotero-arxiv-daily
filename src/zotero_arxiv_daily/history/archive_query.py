@@ -48,7 +48,7 @@ def request(query, offset):
                 raise
 
 
-def search_day(day, cats, fetch=request):
+def search_day(day, cats, fetch=request, *, metadata=None):
     # Include the following midnight in the API window, then enforce [start,end)
     # locally. This also includes submissions at 23:59:59.
     terms = " OR ".join(f"cat:{c}" if "." in c else f"cat:{c} OR cat:{c}.*" for c in cats)
@@ -102,19 +102,12 @@ def search_day(day, cats, fetch=request):
             category = primary.get("term")
             if category in cats or category.split(".")[0] in cats:
                 matches.append(pid)
+                if metadata is not None:
+                    title = item.findtext("a:title", "", NS).strip()
+                    abstract = item.findtext("a:summary", "", NS).strip()
+                    authors = [node.text.strip() for node in item.findall("a:author/a:name", NS)
+                               if node.text and node.text.strip()]
+                    if not title or not abstract or not authors:
+                        raise ValueError("Incomplete historical paper metadata")
+                    metadata[pid] = (title, abstract, authors)
     return matches
-
-
-def hydrate(ids, lookup):
-    """Match every selected ID before ranking. Reject silent client truncation."""
-    papers = {}
-    for i in range(0, len(ids), 20):
-        batch = ids[i:i + 20]
-        for paper in lookup(batch):
-            pid = canonical(paper.arxiv_id)
-            if pid not in batch or pid in papers:
-                raise ValueError("Unexpected paper in arXiv lookup")
-            papers[pid] = paper
-    if papers.keys() != set(ids):
-        raise ValueError("Incomplete arXiv metadata")
-    return [papers[pid] for pid in ids]

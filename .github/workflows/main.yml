@@ -36,7 +36,7 @@ jobs:
       contents: write
     steps:
       - name: Checkout workflow commit
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
@@ -53,7 +53,7 @@ jobs:
 
       - name: Checkout optional configured source
         if: steps.source.outputs.dir == 'configured'
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
         with:
           repository: ${{ vars.REPOSITORY || github.repository }}
           ref: ${{ vars.REF }}
@@ -61,13 +61,12 @@ jobs:
           persist-credentials: false
 
       - name: Setup uv
-        uses: astral-sh/setup-uv@v3
-        with:
-          version: '0.5.4'
+        uses: astral-sh/setup-uv@v7.1.4
 
       - name: Run script
         working-directory: ${{ steps.source.outputs.dir }}
         env:
+          CUSTOM_CONFIG: ${{ vars.CUSTOM_CONFIG }}
           START_DATE: ${{ inputs.start_date }}
           END_DATE: ${{ inputs.end_date }}
           AUTO_START_DATE: ${{ vars.AUTO_START_DATE }}

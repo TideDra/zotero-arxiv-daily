@@ -5,8 +5,8 @@ from datetime import date
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-from delivery_state import Store, local_store, open_store
-from replay import daily, interval, replay, stable_through
+from zotero_arxiv_daily.history.delivery_state import Store, local_store, open_store
+from zotero_arxiv_daily.history.replay import daily, interval, replay, stable_through
 
 TODAY = date(2026, 1, 10)
 A, B, C = "2512.12345", "2512.12346", "2512.12347"

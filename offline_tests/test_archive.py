@@ -1,10 +1,9 @@
 from datetime import date
-from types import SimpleNamespace
 import unittest
 from unittest.mock import patch, MagicMock
 from xml.etree.ElementTree import ParseError
 
-from archive_query import request, categories, hydrate, search_day, canonical
+from zotero_arxiv_daily.history.archive_query import request, categories, search_day, canonical
 
 D = date(2024, 2, 29)
 A, B = "2402.12345", "2402.12346"
@@ -53,8 +52,8 @@ class ArchiveTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     search_day(D, ["cs.AI"], fetch)
 
-    @patch("archive_query.time.sleep")
-    @patch("archive_query.urlopen")
+    @patch("zotero_arxiv_daily.history.archive_query.time.sleep")
+    @patch("zotero_arxiv_daily.history.archive_query.urlopen")
     def test_network_retry_is_bounded(self, url, sleep):
         good = MagicMock()
         good.__enter__.return_value.status = 200
@@ -73,11 +72,6 @@ class ArchiveTests(unittest.TestCase):
         for q in ["", "cs.AI++cs.CL", "cs.AI OR all:x"]:
             with self.assertRaises(ValueError):
                 categories(q)
-        paper = SimpleNamespace(arxiv_id=A + "v3")
-        self.assertEqual(hydrate([A], lambda _: [paper]), [paper])
-        with self.assertRaises(ValueError):
-            hydrate([A, B], lambda _: [paper])
-
     def test_cap_and_offset_validation(self):
         pages = {0: feed(3, entry() + entry(B), size=2),
                  2: feed(3, entry("2402.12347"), 2, size=1)}
@@ -99,6 +93,12 @@ class ArchiveTests(unittest.TestCase):
         self.assertEqual(search_day(D, ["cs.AI"], lambda *_: feed(2, one + two)), [A])
         self.assertEqual(search_day(date(2024, 3, 1), ["cs.AI"], lambda *_: feed(1, two)), [B])
 
-    def test_double_hydration_rejected(self):
-        with self.assertRaises(ValueError):
-            hydrate([A], lambda _: [SimpleNamespace(arxiv_id=A), SimpleNamespace(arxiv_id=A+"v2")])
+    def test_metadata_is_mandatory_in_tracked_search(self):
+        for body in [entry(), entry().replace("</entry>", "<title>paper</title></entry>")]:
+            with self.assertRaisesRegex(ValueError, "metadata"):
+                search_day(D, ["cs.AI"], lambda *_: feed(1, body), metadata={})
+
+    def test_duplicate_versions_fail_closed(self):
+        body = entry() + entry().replace("v1", "v2")
+        with self.assertRaisesRegex(ValueError, "Repeated entry"):
+            search_day(D, ["cs.AI"], lambda *_: feed(2, body))

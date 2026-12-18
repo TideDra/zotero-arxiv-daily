@@ -6,7 +6,7 @@ import tempfile
 from unittest import TestCase
 from unittest.mock import Mock, patch
 
-from delivery_state import Store, branch_store, open_store
+from zotero_arxiv_daily.history.delivery_state import Store, branch_store, open_store
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -33,22 +33,30 @@ class WorkflowTests(TestCase):
 
     def test_all_workflow_events_and_branch_guards(self):
         folder = ROOT / ".github/workflows"
-        triggers = {"main.yml": ["workflow_dispatch", "schedule"], "test.yml": ["workflow_dispatch"]}
+        triggers = {"main.yml": ["workflow_dispatch", "schedule"], "test.yml": ["workflow_dispatch"],
+                    "ci.yml": ["workflow_dispatch", "push", "pull_request"]}
         self.assertEqual({x.name for x in folder.glob("*.y*ml")}, set(triggers))
         for file, expected in triggers.items():
             raw = (folder / file).read_text()
             block = re.split(r"^\S", raw.split("\non:\n", 1)[1], maxsplit=1, flags=re.M)[0]
             self.assertEqual(re.findall(r"^  ([a-z_]+):", block, re.M), expected)
+            if file == "ci.yml":
+                self.assertIn("uv run pytest tests", raw)
+                self.assertNotIn("secrets.", raw)
+                self.assertNotIn("run-digest", raw)
+                self.assertNotIn(": write", raw)
+                continue
+            self.assertNotIn("cat config/custom.yaml", raw)
             guard = "    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)"
             self.assertEqual(raw.splitlines().count(guard), raw.count("    runs-on:"))
             self.assertIn("  calculate-and-send:\n" + guard, raw)
             if file == "test.yml":
-                self.assertIn("      contents: read", raw)
+                self.assertIn("  contents: read", raw)
                 self.assertNotIn(": write", raw)
                 self.assertIn("persist-credentials: false", raw)
 
     def test_fetch_head_change_is_a_real_error(self):
-        with tempfile.TemporaryDirectory() as tmp, patch("delivery_state.subprocess.run") as run:
+        with tempfile.TemporaryDirectory() as tmp, patch("zotero_arxiv_daily.history.delivery_state.subprocess.run") as run:
             run.side_effect = [Mock(stdout=text) for text in
                                ("", "", "abc refs/heads/arxiv-delivery-state", "",
                                 "delivery.json", "changed")]
@@ -57,7 +65,7 @@ class WorkflowTests(TestCase):
             self.assertEqual(run.call_args.args[0], ["git", "rev-parse", "FETCH_HEAD"])
 
     def test_concurrent_creation_detected_before_send(self):
-        with tempfile.TemporaryDirectory() as tmp, patch("delivery_state.subprocess.run") as run:
+        with tempfile.TemporaryDirectory() as tmp, patch("zotero_arxiv_daily.history.delivery_state.subprocess.run") as run:
             run.side_effect = [Mock(stdout=text) for text in
                                ("", "", "", "new refs/heads/arxiv-delivery-state")]
             store = Store(tmp, "test", branch_store(tmp, "fake", "test"))
@@ -67,13 +75,13 @@ class WorkflowTests(TestCase):
     def test_writes_only_to_dispatching_fork(self):
         env = dict(GITHUB_REPOSITORY="me/fork", GITHUB_SERVER_URL="https://github.com",
                    GITHUB_ACTIONS="true", DELIVERY_TOKEN="test", REPOSITORY="other/project")
-        with patch.dict(os.environ, env, clear=True), patch("delivery_state.branch_store") as branch:
+        with patch.dict(os.environ, env, clear=True), patch("zotero_arxiv_daily.history.delivery_state.branch_store") as branch:
             with open_store(".", "secret"):
                 self.assertEqual(branch.call_args.args[1], "https://github.com/me/fork.git")
                 self.assertNotIn("DELIVERY_TOKEN", os.environ)
 
     def test_git_failure_cannot_look_like_bootstrap(self):
-        with tempfile.TemporaryDirectory() as tmp, patch("delivery_state.subprocess.run") as run:
+        with tempfile.TemporaryDirectory() as tmp, patch("zotero_arxiv_daily.history.delivery_state.subprocess.run") as run:
             run.side_effect = [Mock(stdout=""), Mock(stdout=""),
                                subprocess.CalledProcessError(128, "git ls-remote")]
             with self.assertRaises(subprocess.CalledProcessError):

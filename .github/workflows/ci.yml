@@ -1,0 +1,32 @@
+name: CI
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  pytest:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Setup uv
+        uses: astral-sh/setup-uv@v7.1.4
+
+      - name: Offline replay checks
+        run: PYTHONPATH=src python3 -m unittest discover -s offline_tests -b
+
+      - name: Run Pytest
+        run: |
+          uv run pytest tests -m "" --cov=src/zotero_arxiv_daily --cov-report=term-missing

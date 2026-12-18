@@ -2,8 +2,8 @@
 from datetime import UTC, date, datetime
 import re
 
-from archive_query import DAY, canonical, categories
-from delivery_state import digest
+from .archive_query import DAY, canonical, categories
+from .delivery_state import digest
 
 
 # Today plus the seven most recent completed UTC days are still mutable.
@@ -57,9 +57,15 @@ def load_scope(store, query, receiver, limit):
     return state, cats, sent, screened
 
 
+def daily_id(value):
+    if re.fullmatch(r"external:[a-f0-9]{64}", value):
+        return value
+    return canonical(value)
+
+
 def top_k(pending, rank, limit):
     ranked = rank(pending)
-    ranked_ids = [canonical(p.arxiv_id) for p in ranked]
+    ranked_ids = [daily_id(p.arxiv_id) for p in ranked]
     if len(ranked_ids) != len(pending) or set(ranked_ids) != set(pending):
         raise ValueError("Ranking omitted or duplicated papers")
     chosen = ranked if limit == -1 else ranked[:limit]
@@ -69,7 +75,7 @@ def top_k(pending, rank, limit):
 def daily(store, query, receiver, limit, fetch, rank, deliver, send_empty=False, today=None):
     """Save only an RSS delivery receipt. An announcement cannot close a submission day."""
     state, _, sent, screened = load_scope(store, query, receiver, limit)
-    ids = list(dict.fromkeys(canonical(pid) for pid in fetch(query)))
+    ids = list(dict.fromkeys(daily_id(pid) for pid in fetch(query)))
     if not ids:
         label = (today or datetime.now(UTC).date()).isoformat()
         if send_empty and state.get("empty_notice") != label:
