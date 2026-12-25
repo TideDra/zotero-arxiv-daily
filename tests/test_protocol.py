@@ -58,6 +58,42 @@ def test_tldr_truncates_long_prompt(llm_params):
     assert result is not None
 
 
+def test_tldr_handles_literal_special_tokens(llm_params):
+    """Paper text quoting <|endoftext|> must be summarised, not fall back to the abstract."""
+    from types import SimpleNamespace
+
+    captured = {}
+
+    def create(**kwargs):
+        captured["messages"] = kwargs["messages"]
+        return SimpleNamespace(
+            choices=[SimpleNamespace(message=SimpleNamespace(content="中文摘要"))]
+        )
+
+    client = SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=create)))
+    paper = make_sample_paper(abstract="We study <|endoftext|> in language models.")
+    llm_params["language"] = "Chinese"
+
+    result = paper.generate_tldr(client, llm_params)
+    assert result == "中文摘要"
+    assert "<|endoftext|>" in captured["messages"][-1]["content"]
+
+
+def test_affiliations_handles_literal_special_tokens(llm_params):
+    """Same literal special-token text must not break affiliation extraction."""
+    from types import SimpleNamespace
+
+    def create(**kwargs):
+        return SimpleNamespace(
+            choices=[SimpleNamespace(message=SimpleNamespace(content='["TsingHua University"]'))]
+        )
+
+    client = SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=create)))
+    paper = make_sample_paper(full_text="TsingHua University <|endoftext|>")
+
+    assert paper.generate_affiliations(client, llm_params) == ["TsingHua University"]
+
+
 def test_response_mode_maps_max_tokens(llm_params):
     from types import SimpleNamespace
 
