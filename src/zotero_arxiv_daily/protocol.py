@@ -67,7 +67,9 @@ class Paper:
         
         # use gpt-4o tokenizer for estimation
         enc = tiktoken.encoding_for_model("gpt-4o")
-        prompt_tokens = enc.encode(prompt)
+        # Paper text may quote special-token strings such as <|endoftext|> verbatim.
+        # Treat them as ordinary text instead of letting tiktoken reject the whole prompt.
+        prompt_tokens = enc.encode(prompt, disallowed_special=())
         prompt_tokens = prompt_tokens[:4000]  # truncate to 4000 tokens
         prompt = enc.decode(prompt_tokens)
         
@@ -100,7 +102,7 @@ class Paper:
             prompt = f"Given the beginning of a paper, extract the affiliations of the authors in a python list format, which is sorted by the author order. If there is no affiliation found, return an empty list '[]':\n\n{self.full_text}"
             # use gpt-4o tokenizer for estimation
             enc = tiktoken.encoding_for_model("gpt-4o")
-            prompt_tokens = enc.encode(prompt)
+            prompt_tokens = enc.encode(prompt, disallowed_special=())
             prompt_tokens = prompt_tokens[:2000]  # truncate to 2000 tokens
             prompt = enc.decode(prompt_tokens)
             affiliations = _request_llm(
